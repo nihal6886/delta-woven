@@ -83,6 +83,67 @@ function normalizeZero(value: number): number {
   return value === 0 ? 0 : value
 }
 
+// Sums half-open [start, end) pause intervals in UTC seconds. Zero-length
+// intervals add nothing and never overlap; touching intervals are allowed.
+export function pauseSeconds(input: unknown): number {
+  try {
+    if (!Array.isArray(input)) fail("E_INPUT", "pause input must be an array")
+    const length = input.length
+    if (Object.keys(input).length !== length) {
+      fail("E_INPUT", "pause input must be a dense array")
+    }
+    const intervals: { start: number, end: number }[] = []
+    for (let i = 0; i < length; i++) {
+      if (!Object.prototype.hasOwnProperty.call(input, i)) {
+        fail("E_INPUT", "pause input must be a dense array")
+      }
+      const entry: unknown = input[i]
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+        fail("E_INPUT", `pause interval at index ${i} must be an object`)
+      }
+      const record = entry as Record<string, unknown>
+      const keys = Object.keys(record)
+      if (keys.length !== 2 || !keys.includes("start") || !keys.includes("end")) {
+        fail("E_INPUT", `pause interval at index ${i} must have exactly start and end`)
+      }
+      const start: unknown = record["start"]
+      const end: unknown = record["end"]
+      if (typeof start !== "number" || !Number.isSafeInteger(start)) {
+        fail("E_INPUT", `pause interval at index ${i} start must be a signed safe integer`)
+      }
+      if (typeof end !== "number" || !Number.isSafeInteger(end)) {
+        fail("E_INPUT", `pause interval at index ${i} end must be a signed safe integer`)
+      }
+      if (end < start) {
+        fail("E_INPUT", `pause interval at index ${i} end must not be before start`)
+      }
+      intervals.push({ start, end })
+    }
+    intervals.sort((a, b) => {
+      if (a.start !== b.start) return a.start < b.start ? -1 : 1
+      if (a.end !== b.end) return a.end < b.end ? -1 : 1
+      return 0
+    })
+    let total = 0n
+    let previousEnd: number | null = null
+    for (const interval of intervals) {
+      if (interval.start === interval.end) continue
+      if (previousEnd !== null && interval.start < previousEnd) {
+        fail("E_INPUT", "pause intervals overlap")
+      }
+      total += BigInt(interval.end) - BigInt(interval.start)
+      if (total > 9007199254740991n) {
+        fail("E_INPUT", "pause total must be a safe integer")
+      }
+      previousEnd = interval.end
+    }
+    return Number(total)
+  } catch (e) {
+    if (e instanceof PilotError) throw e
+    fail("E_INPUT", "pause input is malformed")
+  }
+}
+
 const SAMPLE_FIELDS = new Set([
   "id", "pair", "arm", "role", "grant", "model", "version",
   "base", "contract", "packet", "unit", "usage",
