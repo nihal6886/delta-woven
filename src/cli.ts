@@ -1,15 +1,17 @@
 #!/usr/bin/env node
-import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import type { Grant, H, Seen } from "./wire.js"
+import type { Delta, Grant, H, Packet, Permissions, Seen } from "./wire.js"
 import type { Replay } from "./api.js"
-import { DwError, canonical, fail, parseStrict, sha } from "./canonical.js"
+import { DwError, canonical, fail, hash, parseStrict, sha } from "./canonical.js"
 import { assertWire } from "./schema.js"
 import { banner } from "./banner.js"
-import { replay as ledgerReplay } from "./ledger.js"
+import { append as ledgerAppend, replay as ledgerReplay } from "./ledger.js"
+import { put } from "./objects.js"
+import { compileContext } from "./context.js"
 import {
-  dispatchForTask, expand as expandBridge, exportStore, ingestDetailed, initProject,
+  dispatchForTask, exportStore, ingestDetailed, initProject,
   loadSnapshot, requireOwner, verifyRun, verifyTask,
 } from "./bridge.js"
 
@@ -148,6 +150,55 @@ function readGrantFile(rootDir: string, fileArg: string): Grant {
   return plain
 }
 
+function readPermissionsFile(rootDir: string, fileArg: string): Permissions {
+  const fp = resolve(rootDir, fileArg)
+  let st
+  try {
+    st = lstatSync(fp)
+  } catch {
+    return fail("E_IO", "permissions file missing")
+  }
+  if (st.isSymbolicLink() || !st.isFile()) fail("E_PATH", "permissions file invalid")
+  const bytes = readFileSync(fp)
+  const value = parseStrict(stripBom(bytes))
+  if (value === null || typeof value !== "object" || Array.isArray(value)) fail("E_JSON", "permissions object expected")
+  const plain = JSON.parse(canonical(value)) as Permissions
+  assertWire("Permissions", plain)
+  return plain
+}
+
+function checkOutDirCli(rootDir: string, outAbs: string): void {
+  if (existsSync(outAbs)) fail("E_USAGE", "output directory exists")
+  const rel = relative(resolve(rootDir), outAbs)
+  if (rel === "" || !(rel.startsWith(".." + sep) || rel === "..")) {
+    fail("E_USAGE", "output directory must be outside the source tree")
+  }
+}
+
+function materializePacket(outAbs: string, packetBytes: Uint8Array): void {
+  mkdirSync(dirname(outAbs), { recursive: true })
+  mkdirSync(outAbs)
+  writeFileSync(join(outAbs, "packet.json"), packetBytes, { flag: "wx" })
+  writeFileSync(join(outAbs, "prompt.txt"), packetBytes, { flag: "wx" })
+}
+
+function writePacketTrace(ledgerDir: string, packetH: H, packet: Packet, budget: number): void {
+  const capacity = budget - Math.ceil(budget / 4) - Math.ceil(budget / 8)
+  const trace = {
+    rev: packet.rev,
+    role: packet.role,
+    packet: packetH,
+    required: packet.required.map((e) => e.id),
+    selected: packet.optional.map((e) => e.id),
+    omitted: [...packet.omitted],
+    bytes: Buffer.byteLength(canonical(packet), "utf8"),
+    capacity,
+  }
+  const traceDir = join(ledgerDir, "private", "packets")
+  mkdirSync(traceDir, { recursive: true })
+  writeFileSync(join(traceDir, packetH + ".json"), canonical(trace) + "\n", { mode: 0o600 })
+}
+
 function checkExportReceipt(dir: string, result: Replay): void {
   const receiptPath = join(dir, "receipt.json")
   if (existsSync(receiptPath)) {
@@ -237,6 +288,13 @@ async function handle(args: string[]): Promise<Outcome> {
           break
         }
       }
+      if (packetH !== null) {
+        // The bridge trace predates optional packing's selected list; rewrite
+        // the private trace with the delivered packet's actual selection.
+        const packetBytes = after.snapshot.object(packetH)
+        const packet = JSON.parse(canonical(parseStrict(packetBytes))) as Packet
+        writePacketTrace(after.ledgerDir, packetH, packet, grant.budget)
+      }
       return { kind: "write", receipt: result.receipt, run: null, packet: packetH }
     }
     case "verify": {
@@ -266,10 +324,81 @@ async function handle(args: string[]): Promise<Outcome> {
       return { kind: "export", result }
     }
     case "expand": {
-      parseId(flags.get("--task") as string)
-      parseExpectedRev(flags.get("--expected-rev") as string)
-      await expandBridge(rootDir, flags.get("--task") as string, {} as never, 0, flags.get("--out") as string)
-      return fail("E_UNSUPPORTED", "expansion disabled in phase 1")
+      const taskId = parseId(flags.get("--task") as string)
+      const expectedRev = parseExpectedRev(flags.get("--expected-rev") as string)
+      const outAbs = resolve(rootDir, flags.get("--out") as string)
+      checkOutDirCli(rootDir, outAbs)
+      await requireOwner(rootDir)
+      const permissions = readPermissionsFile(rootDir, flags.get("--permissions") as string)
+      const loaded = await loadSnapshot(rootDir)
+      const state = loaded.result.state
+      const task = state.tasks.find((x) => x.id === taskId)
+      if (!task) fail("E_STATE", "unknown task")
+      if (!task.active) fail("E_STATE", "no active grant")
+      const active = task.active
+      if (canonical(permissions.read) !== canonical(active.permissions.read)) fail("E_SCOPE", "expand read changed")
+      if (canonical(permissions.write) !== canonical(active.permissions.write)) fail("E_SCOPE", "expand write changed")
+      if (canonical(permissions.items) !== canonical(active.permissions.items)) fail("E_SCOPE", "expand items changed")
+
+      if (expectedRev !== state.rev) {
+        // Retried expand: regenerate the retained packet by digest.
+        let found: (typeof loaded.events)[number] | null = null
+        for (const ev of loaded.events) {
+          if (ev.delta.task !== taskId) continue
+          if (ev.delta.body.op !== "expand") continue
+          if (ev.delta.body.grant === active.id && ev.delta.expected_rev === expectedRev &&
+            canonical(ev.delta.body.permissions) === canonical(permissions)) {
+            found = ev
+          }
+        }
+        if (!found) fail("E_REV", "expected-rev stale")
+        const f = found as (typeof loaded.events)[number]
+        if (f.delta.body.op !== "expand") fail("E_REV", "expected-rev stale")
+        const retainedH = f.delta.body.packet
+        const seen = state.seen.find((x) => x.id === f.delta.id)
+        if (!seen) fail("E_CORRUPT", "expand receipt missing")
+        let packetBytes: Uint8Array
+        try {
+          packetBytes = loaded.snapshot.object(retainedH)
+        } catch {
+          return fail("E_EVIDENCE", "retained packet missing")
+        }
+        if (sha(packetBytes) !== retainedH) fail("E_CORRUPT", "retained packet corrupt")
+        const packet = JSON.parse(canonical(parseStrict(packetBytes))) as Packet
+        writePacketTrace(loaded.ledgerDir, retainedH, packet, active.budget)
+        materializePacket(outAbs, packetBytes)
+        return { kind: "write", receipt: seen, run: null, packet: retainedH }
+      }
+
+      if (task.pause !== null) fail("E_STATE", "expand while paused")
+      const prevExpand = active.permissions.expand
+      const grows = permissions.expand.length > prevExpand.length &&
+        prevExpand.every((id) => permissions.expand.includes(id))
+      if (!grows) fail("E_SCOPE", "expand must strictly grow")
+
+      const packet = compileContext(loaded.snapshot, taskId, active.role, expectedRev, active.budget, permissions)
+      const packetBytes = new TextEncoder().encode(canonical(packet))
+      const packetH = await put(join(loaded.ledgerDir, "objects"), packetBytes)
+      writePacketTrace(loaded.ledgerDir, packetH, packet, active.budget)
+      const body = { op: "expand" as const, grant: active.id, permissions, packet: packetH }
+      const deltaId = hash({ op: "expand", task: taskId, expected_rev: expectedRev, body })
+      const delta: Delta = {
+        schema: "dw/1",
+        id: deltaId,
+        task: taskId,
+        actor: "maintainer",
+        principal: "owner",
+        expected_rev: expectedRev,
+        contract: task.contract,
+        grant: active.id,
+        policy: packet.contract.policy,
+        body,
+      }
+      const result = await ledgerAppend(loaded.ledgerDir, delta, {
+        actor: "maintainer", principal: "owner", grant: null,
+      })
+      materializePacket(outAbs, packetBytes)
+      return { kind: "write", receipt: result.receipt, run: null, packet: packetH }
     }
     default:
       return fail("E_USAGE", "usage")

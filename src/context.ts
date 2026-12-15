@@ -8,6 +8,7 @@ import {
 import { assertWire } from "./schema.js"
 import { assertPathList } from "./paths.js"
 import { readSpanBytes } from "./objects.js"
+import { tokenizeWords } from "./index.js"
 
 const BUDGET_MIN = 4096
 const BUDGET_MAX = 1048576
@@ -150,13 +151,19 @@ function checkDeps(s: Snapshot, contract: Contract, stack: Set<string>): void {
   }
 }
 
+function isVisible(item: Item, role: Role): boolean {
+  if (item.id.startsWith("dw.")) return false
+  if (!item.roles.includes(role)) return false
+  if (role === "qa" && (item.kind === "builder" || item.kind === "qa" || item.kind === "decision" || item.kind === "history")) {
+    return false
+  }
+  if (role === "builder" && item.kind === "qa") return false
+  return true
+}
+
 function assertVisible(item: Item, role: Role): void {
   if (item.id.startsWith("dw.")) fail("E_BLIND", "reserved identifier collision")
-  if (!item.roles.includes(role)) fail("E_BLIND", "item not visible to role")
-  if (role === "qa" && (item.kind === "builder" || item.kind === "qa" || item.kind === "decision" || item.kind === "history")) {
-    fail("E_BLIND", "item outside QA allowlist")
-  }
-  if (role === "builder" && item.kind === "qa") fail("E_BLIND", "item not visible to builder")
+  if (!isVisible(item, role)) fail("E_BLIND", "item not visible to role")
 }
 
 function builderParentTree(s: Snapshot, taskId: Id, buildRev: number): Tree {
@@ -192,8 +199,13 @@ export function compileContext(
   assertPathList(permissions.write)
   sortedUnique(permissions.items)
   sortedUnique(permissions.expand)
-  if (permissions.expand.length > 0) fail("E_UNSUPPORTED", "expansion disabled in phase 1")
-  if (permissions.reason !== null) fail("E_SCOPE", "initial permissions reason must be null")
+  if (permissions.expand.length > 0) {
+    if (permissions.reason === null || permissions.reason.trim().length === 0) {
+      fail("E_SCOPE", "expansion requires a nonempty reason")
+    }
+  } else if (permissions.reason !== null) {
+    fail("E_SCOPE", "initial permissions reason must be null")
+  }
   for (const p of permissions.read) {
     if (!contract.read.includes(p)) fail("E_SCOPE", "read outside contract")
   }
@@ -205,6 +217,9 @@ export function compileContext(
   const itemById = new Map(S.state.items.map((i) => [i.id, i] as const))
   for (const iid of permissions.items) {
     if (!itemById.has(iid)) fail("E_EVIDENCE", "permission item unknown")
+  }
+  for (const iid of permissions.expand) {
+    if (!permissions.items.includes(iid)) fail("E_SCOPE", "expand outside authorized items")
   }
   checkDeps(S, contract, new Set<string>([task]))
 
@@ -248,6 +263,8 @@ export function compileContext(
     .filter((i) => i.kind === "regression" && i.task === task && permissions.items.includes(i.id))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   for (const item of regressions) visit(item.id, "required", policy.deny)
+  // Expansion promotes the authorized ids (and their linked closure) to required.
+  for (const id of [...permissions.expand].sort()) visit(id, "required", policy.deny)
 
   let changes: Change[] = []
   let beforeTree: Tree | null = null
@@ -320,7 +337,50 @@ export function compileContext(
       ? "Disprove each criterion independently. Return judge evidence."
       : "Review constraints. Return a contract proposal."
 
-  const packet: Packet = {
+  // Retrieve: visibility and permission filtering happen before scoring,
+  // indexing, omission reporting or packing. Invisible candidates are
+  // excluded entirely; they never reach the omitted manifest.
+  const requestWords = new Set(tokenizeWords(contract.request))
+  const depTaskIds = new Set(contract.deps.map((d) => d.task))
+  type Scored = { item: Item, score: number, entry: { id: string, digest: string, text: string } }
+  const scored: Scored[] = []
+  for (const item of S.state.items) {
+    if (!permissions.items.includes(item.id)) continue
+    if (visited.has(item.id)) continue
+    if (!isVisible(item, role)) continue
+    if (policy.deny.includes(item.span.file.path)) continue
+    if (!permissions.read.includes(item.span.file.path)) continue
+    const text = readSpanBytes(S, item.span)
+    let score = 0
+    if (item.task === task) score += 64
+    if (depTaskIds.has(item.task)) score += 32
+    if (contract.modify.includes(item.span.file.path)) score += 16
+    if (item.tags.some((t) => contract.terms.includes(t))) score += 8
+    if (item.kind === "regression") score += 4
+    let shared = 0
+    for (const word of tokenizeWords(text)) {
+      if (requestWords.has(word)) shared++
+    }
+    score += Math.min(3, shared)
+    if (score === 0) continue
+    scored.push({ item, score, entry: { id: item.id, digest: sha(enc(text)), text } })
+  }
+  scored.sort((a, b) => {
+    if (a.score !== b.score) return b.score - a.score
+    const pa = a.item.span.file.path
+    const pb = b.item.span.file.path
+    if (pa !== pb) return pa < pb ? -1 : 1
+    if (a.item.span.first !== b.item.span.first) return a.item.span.first - b.item.span.first
+    if (a.item.span.last !== b.item.span.last) return a.item.span.last - b.item.span.last
+    if (a.item.span.digest !== b.item.span.digest) return a.item.span.digest < b.item.span.digest ? -1 : 1
+    if (a.item.id !== b.item.id) return a.item.id < b.item.id ? -1 : 1
+    return 0
+  })
+
+  // Budget: mandatory content first; optional candidates are trial-packed
+  // once in rank order, skipping (not stopping at) nonfitting candidates.
+  const capacity = tokenBudget - Math.ceil(tokenBudget / 4) - Math.ceil(tokenBudget / 8)
+  const basePacket: Packet = {
     schema: "packet/1",
     rules: ruleEntries,
     task,
@@ -335,12 +395,24 @@ export function compileContext(
     rights: permissions,
     required,
     optional: [],
-    omitted: [],
+    omitted: scored.map((s) => s.item.id),
     instruction,
   }
+  assertWire("Packet", basePacket)
+  const mandatoryBytes = Buffer.byteLength(canonical(basePacket), "utf8")
+  if (mandatoryBytes > capacity) fail("E_BUDGET", `required bytes ${mandatoryBytes} capacity ${capacity}`)
+  const optionalEntries: { id: string, digest: string, text: string }[] = []
+  let omitted: string[] = scored.map((s) => s.item.id)
+  for (const candidate of scored) {
+    const trialOmitted = omitted.filter((id) => id !== candidate.item.id)
+    const trial: Packet = { ...basePacket, optional: [...optionalEntries, candidate.entry], omitted: trialOmitted }
+    const trialBytes = Buffer.byteLength(canonical(trial), "utf8")
+    if (trialBytes <= capacity) {
+      optionalEntries.push(candidate.entry)
+      omitted = trialOmitted
+    }
+  }
+  const packet: Packet = { ...basePacket, optional: optionalEntries, omitted }
   assertWire("Packet", packet)
-  const bytes = Buffer.byteLength(canonical(packet), "utf8")
-  const capacity = tokenBudget - Math.ceil(tokenBudget / 4) - Math.ceil(tokenBudget / 8)
-  if (bytes > capacity) fail("E_BUDGET", `required bytes ${bytes} capacity ${capacity}`)
   return JSON.parse(canonical(packet)) as Packet
 }

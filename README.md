@@ -4,7 +4,7 @@
 
 A local-first TypeScript project for carrying engineering work between coding assistants. Each handoff pins the task, permitted files, source revision and evidence so a fresh session can resume the work.
 
-**Status** · Phase 1 manual bridge is implemented: offline replay, strict ingest, scoped dispatch packets, gate capture with receipts, byte-exact export and the static rose banner. Optional retrieval and expansion are disabled until Phase 2 (`expand` currently refuses with `E_UNSUPPORTED`).
+**Status** · Phases 0–2 are implemented: offline replay, strict ingest, the deterministic context compiler with blind QA and authorized expansion, gate capture with receipts, byte-exact export and the static rose banner. Independent QA for Phase 2 is reserved for Particle-1; no live self-hosting cutover has been performed.
 
 - [Architecture and execution orders](.docs/.multi-harness-ecosystem-swarm/spec.md)
 - [Milestones and active work](.docs/.multi-harness-ecosystem-swarm/progress.md)
@@ -43,6 +43,7 @@ delta-woven dispatch --task <Id> --role <builder|qa|architect> --grant <file> --
 delta-woven verify --task <Id> [--run <gateId> --tree <H> --objects <dir> --expected-rev <N>]
 delta-woven status [--task <Id>]
 delta-woven export --out <dir>
+delta-woven expand --task <Id> --permissions <file> --expected-rev <N> --out <dir>
 ```
 
 Output directories (`--out` for dispatch and export) must be new and outside the source tree; an export is never overwritten.
@@ -71,7 +72,7 @@ Builder and QA returns must be paired with the one-turn secret created at dispat
 
 ### dispatch
 
-`dispatch` takes an owner-approved Grant JSON file. It validates the grant against the task contract, target tree and role seat, compiles the mandatory-only packet (optional retrieval and expansion stay disabled in Phase 1), persists the packet bytes in the object store, appends the dispatch event, and materializes two files into the new output directory:
+`dispatch` takes an owner-approved Grant JSON file. It validates the grant against the task contract, target tree and role seat, compiles the packet deterministically (mandatory closure first, then budgeted optional packing as described below), persists the packet bytes in the object store, appends the dispatch event, and materializes two files into the new output directory:
 
 - `prompt.txt` — exactly the canonical packet bytes, UTF-8 without a trailing LF. Send this once.
 - `packet.json` — the same packet bytes as JSON.
@@ -79,6 +80,24 @@ Builder and QA returns must be paired with the one-turn secret created at dispat
 Retrying the identical dispatch into a different new output directory regenerates the same packet files from the retained packet without another grant or event. A stale `--expected-rev` with a fresh grant fails with `E_REV`; a grant whose role disagrees with `--role` fails with `E_AUTH`. If the canonical packet exceeds the grant budget after the output/tool reserves are subtracted, compilation refuses with `E_BUDGET` and no event is issued.
 
 QA packets are built by positive allowlist: frozen rules, contracts and gates, approved source bytes, the immutable diff and neutral target identifiers. Builder rationale, decisions, run logs and historical judgments for the target are omitted, and forcing such an item through a required link fails closed with `E_BLIND`.
+
+### Deterministic compilation, retrieval and budgeting
+
+Compilation is a pure function of the replayed snapshot, task, role, revision, budget and permissions: identical pins always produce byte-identical packets, and no filesystem, clock, randomness or network is consulted. The stages run in order — Pin, Mandatory Closure, Retrieve, Budget, Deliver, Expand.
+
+- **Pin.** The revision must equal the current state revision. Rights must stay inside the contract (`read` ⊆ contract read; `write` exactly the contract modify list for Builder and empty otherwise), every `items` id must exist, and `expand` must be a subset of `items`. A fresh dispatch has `expand: []` and `reason: null`.
+- **Mandatory closure.** Policy rules, contract `must` items, transitive dependency rules and criteria, and all linked items are traversed depth-first in sorted order and always included (rules first). Synthetic entries pin the base and target GitIds, each dependency contract (`dw.dep.N`), and the full normalized text of each changed side (`dw.before.N` / `dw.after.N`) for QA and architect packets. A mandatory item that is denied or invisible to the role fails closed instead of being silently dropped.
+- **Retrieve.** Remaining owner-approved items are filtered by visibility and grant read rights *before* scoring, counting, omission reporting or indexing, then scored once: 64 for the exact task, 32 for a direct dependency task, 16 for a path in modify, 8 for a tag in contract terms, 4 for a regression item, plus `min(3, distinct words shared with the request)`. Words are tokenized with `/[A-Za-z0-9_]+/g`, folding only A–Z to lowercase. Zero-score items are dropped. Ranking is descending score, then ascending path, first line, last line, span digest and id. The companion `index` function builds sorted postings (term → sorted ids) over id, task, kind, path, raw digest, line interval, tags, in-set links and span words, and rebuilds identically from replayed state regardless of input order.
+- **Budget.** Cost is exact UTF-8 byte length (`Buffer.byteLength`) of the canonical packet. From grant budget `B` (4096…1048576), capacity is `B − ceil(B/4) − ceil(B/8)` (output and tool reserves). Mandatory content that exceeds capacity refuses with `E_BUDGET` and issues no event. Optional candidates are then trial-packed once in rank order: a candidate is kept only if the re-serialized packet still fits (exact equality fits); a nonfitting candidate is skipped and smaller later candidates may still fit. Everything not packed is listed in `omitted`, in rank order. Nothing is truncated or substituted.
+- **Deliver.** Each dispatch or expansion writes a private trace at `.delta-woven/private/packets/<packet-hash>.json` containing revision, role, packet hash, required/selected/omitted id arrays and byte/capacity sizes. Traces contain ids and sizes only, never prompt text.
+
+### Blind QA projection
+
+QA packets are built by positive allowlist: frozen architect rules, contracts and gates, approved source bytes, the immutable diff, neutral target identifiers, necessary dependency pins and prior independent regression criteria. Builder rationale, self-reports, decisions, run logs, predicted outcomes and historical judgments for the target — including their ids in omissions or search results — are excluded before retrieval and indexing. QA grants must be restricted to accessible item ids. Adding a forbidden builder item to the archive leaves the QA packet byte-identical, while forcing one through a required link or an expansion fails closed with `E_BLIND`.
+
+### Expansion (`expand`)
+
+`expand` recompiles a packet for the already-active grant when the owner authorizes additional context. It takes a Permissions JSON file whose `read`, `write` and `items` must equal the active grant's, whose `expand` list is a strict superset of the previous expansion, and whose `reason` is nonempty. The promoted ids and their linked closure move to required; the packet is rebuilt at the current revision with the same role and budget, appended as an `expand` event under the same grant (no new model call and no new return secret), and materialized as `packet.json`/`prompt.txt` in a new output directory with its delivery trace. Retrying an identical expand into a new directory regenerates the retained packet. Unauthorized ids, non-growing lists and missing reasons are refused (`E_SCOPE`/`E_REV`) with no event.
 
 ### verify
 
@@ -111,4 +130,4 @@ powershell.exe -NoProfile -NonInteractive -File .\scripts\check.ps1
 pwsh.exe -NoProfile -NonInteractive -File .\scripts\check.ps1
 ```
 
-Each script run reinstalls from the lockfile offline-capable cache, regenerates and compares the wire schema, compiles TypeScript, and runs the full Node test suite with TAP output. Files are stored as UTF-8 without BOM with CRLF line endings.
+Each script run reinstalls from the lockfile offline-capable cache, regenerates and compares the wire schema, compiles TypeScript, and runs the full Node test suite (eleven suites) with TAP output. The blind suite can also be rerun with a fresh `$env:DW_CANARY` suffix to confirm the planted builder/gold markers still never reach QA packets. Files are stored as UTF-8 without BOM with CRLF line endings.
