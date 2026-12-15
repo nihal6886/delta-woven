@@ -1,2 +1,8 @@
+* text=auto
+*.ts text eol=crlf
+*.mjs text eol=crlf
+*.ps1 text eol=crlf
 *.md text eol=crlf
+*.json text eol=crlf
 assets/dither-rose.svg -text
+*.jsonl -text

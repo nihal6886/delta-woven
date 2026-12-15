@@ -1,0 +1,1742 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:delta-woven:wire:1",
+  "$ref": "#/$defs/Event",
+  "$defs": {
+    "H": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "Path": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.@+-]+(?:/[A-Za-z0-9_.@+-]+)*$"
+    },
+    "GitId": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "N": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "Role": {
+      "oneOf": [
+        {
+          "const": "architect"
+        },
+        {
+          "const": "builder"
+        },
+        {
+          "const": "qa"
+        }
+      ]
+    },
+    "Actor": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Role"
+        },
+        {
+          "const": "maintainer"
+        },
+        {
+          "const": "kernel"
+        }
+      ]
+    },
+    "Outcome": {
+      "oneOf": [
+        {
+          "const": "PASS"
+        },
+        {
+          "const": "FAIL"
+        },
+        {
+          "const": "UNKNOWN"
+        },
+        {
+          "const": "SKIPPED"
+        },
+        {
+          "const": "NEEDS_MAINTAINER"
+        }
+      ]
+    },
+    "Scope": {
+      "oneOf": [
+        {
+          "const": "software"
+        },
+        {
+          "const": "opt-in"
+        },
+        {
+          "const": "default"
+        }
+      ]
+    },
+    "Status": {
+      "oneOf": [
+        {
+          "const": "ready"
+        },
+        {
+          "const": "building"
+        },
+        {
+          "const": "review"
+        },
+        {
+          "const": "checking"
+        },
+        {
+          "const": "fix"
+        },
+        {
+          "const": "blocked"
+        },
+        {
+          "const": "accepted"
+        },
+        {
+          "const": "stale"
+        }
+      ]
+    },
+    "FileRef": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/Path"
+        },
+        "raw": {
+          "$ref": "#/$defs/H"
+        },
+        "text": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "bytes": {
+          "$ref": "#/$defs/N"
+        }
+      },
+      "required": [
+        "path",
+        "raw",
+        "text",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "Tree": {
+      "type": "object",
+      "properties": {
+        "git": {
+          "$ref": "#/$defs/GitId"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileRef"
+          }
+        }
+      },
+      "required": [
+        "git",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "Change": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/Path"
+        },
+        "before": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "after": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "before",
+        "after"
+      ],
+      "additionalProperties": false
+    },
+    "Span": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/FileRef"
+        },
+        "first": {
+          "$ref": "#/$defs/N"
+        },
+        "last": {
+          "$ref": "#/$defs/N"
+        },
+        "digest": {
+          "$ref": "#/$defs/H"
+        }
+      },
+      "required": [
+        "file",
+        "first",
+        "last",
+        "digest"
+      ],
+      "additionalProperties": false
+    },
+    "Source": {
+      "oneOf": [
+        {
+          "const": "rule"
+        },
+        {
+          "const": "contract"
+        },
+        {
+          "const": "source"
+        },
+        {
+          "const": "regression"
+        },
+        {
+          "const": "decision"
+        },
+        {
+          "const": "builder"
+        },
+        {
+          "const": "qa"
+        },
+        {
+          "const": "history"
+        }
+      ]
+    },
+    "Item": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "task": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/Source"
+        },
+        "span": {
+          "$ref": "#/$defs/Span"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Role"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "task",
+        "kind",
+        "span",
+        "tags",
+        "links",
+        "roles"
+      ],
+      "additionalProperties": false
+    },
+    "Gate": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "criterion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lane": {
+          "oneOf": [
+            {
+              "const": "test"
+            },
+            {
+              "const": "human"
+            }
+          ]
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/N"
+        }
+      },
+      "required": [
+        "id",
+        "criterion",
+        "lane",
+        "argv",
+        "timeout_ms"
+      ],
+      "additionalProperties": false
+    },
+    "Dep": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "#/$defs/Id"
+        },
+        "contract": {
+          "$ref": "#/$defs/H"
+        },
+        "target": {
+          "$ref": "#/$defs/H"
+        },
+        "verdict": {
+          "$ref": "#/$defs/H"
+        }
+      },
+      "required": [
+        "task",
+        "contract",
+        "target",
+        "verdict"
+      ],
+      "additionalProperties": false
+    },
+    "Policy": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "deny": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Path"
+          }
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Gate"
+          }
+        },
+        "max_fixes": {
+          "$ref": "#/$defs/N"
+        },
+        "spend_micros": {
+          "$ref": "#/$defs/N"
+        }
+      },
+      "required": [
+        "rules",
+        "deny",
+        "gates",
+        "max_fixes",
+        "spend_micros"
+      ],
+      "additionalProperties": false
+    },
+    "Contract": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "#/$defs/Id"
+        },
+        "version": {
+          "$ref": "#/$defs/N"
+        },
+        "previous": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "request": {
+          "type": "string",
+          "minLength": 1
+        },
+        "base": {
+          "$ref": "#/$defs/H"
+        },
+        "policy": {
+          "$ref": "#/$defs/H"
+        },
+        "deps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dep"
+          }
+        },
+        "read": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Path"
+          }
+        },
+        "modify": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Path"
+          }
+        },
+        "protect": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Path"
+          }
+        },
+        "must": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "terms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Gate"
+          }
+        },
+        "release": {
+          "$ref": "#/$defs/Scope"
+        },
+        "rollback": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "task",
+        "version",
+        "previous",
+        "request",
+        "base",
+        "policy",
+        "deps",
+        "read",
+        "modify",
+        "protect",
+        "must",
+        "terms",
+        "gates",
+        "release",
+        "rollback"
+      ],
+      "additionalProperties": false
+    },
+    "Permissions": {
+      "type": "object",
+      "properties": {
+        "read": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Path"
+          }
+        },
+        "write": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Path"
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "expand": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "reason": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "const": null
+            }
+          ]
+        }
+      },
+      "required": [
+        "read",
+        "write",
+        "items",
+        "expand",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "Grant": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "principal": {
+          "$ref": "#/$defs/Id"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "contract": {
+          "$ref": "#/$defs/H"
+        },
+        "target": {
+          "$ref": "#/$defs/H"
+        },
+        "budget": {
+          "$ref": "#/$defs/N"
+        },
+        "permissions": {
+          "$ref": "#/$defs/Permissions"
+        },
+        "transport": {
+          "oneOf": [
+            {
+              "const": "manual"
+            },
+            {
+              "const": "opencode"
+            },
+            {
+              "const": "acp"
+            },
+            {
+              "const": "a2a"
+            }
+          ]
+        },
+        "calls": {
+          "$ref": "#/$defs/N"
+        },
+        "spend_micros": {
+          "$ref": "#/$defs/N"
+        }
+      },
+      "required": [
+        "id",
+        "principal",
+        "role",
+        "contract",
+        "target",
+        "budget",
+        "permissions",
+        "transport",
+        "calls",
+        "spend_micros"
+      ],
+      "additionalProperties": false
+    },
+    "Run": {
+      "type": "object",
+      "properties": {
+        "grant": {
+          "$ref": "#/$defs/Id"
+        },
+        "gate": {
+          "$ref": "#/$defs/Id"
+        },
+        "target": {
+          "$ref": "#/$defs/H"
+        },
+        "env": {
+          "$ref": "#/$defs/H"
+        },
+        "command": {
+          "$ref": "#/$defs/H"
+        },
+        "exit": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/N"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "stdout": {
+          "$ref": "#/$defs/H"
+        },
+        "stderr": {
+          "$ref": "#/$defs/H"
+        },
+        "timed_out": {
+          "type": "boolean"
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome"
+        }
+      },
+      "required": [
+        "grant",
+        "gate",
+        "target",
+        "env",
+        "command",
+        "exit",
+        "stdout",
+        "stderr",
+        "timed_out",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "Trigger": {
+      "oneOf": [
+        {
+          "const": "contract"
+        },
+        {
+          "const": "tree"
+        },
+        {
+          "const": "dependency"
+        },
+        {
+          "const": "policy"
+        },
+        {
+          "const": "environment"
+        },
+        {
+          "const": "command"
+        },
+        {
+          "const": "evidence"
+        }
+      ]
+    },
+    "Decision": {
+      "type": "object",
+      "properties": {
+        "claim": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/H"
+          }
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome"
+        },
+        "invalidate_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Trigger"
+          }
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        }
+      },
+      "required": [
+        "claim",
+        "assumptions",
+        "facts",
+        "evidence",
+        "outcome",
+        "invalidate_on",
+        "scope"
+      ],
+      "additionalProperties": false
+    },
+    "Verdict": {
+      "oneOf": [
+        {
+          "const": "PASS"
+        },
+        {
+          "const": "FAIL_BUILDER_FIX"
+        },
+        {
+          "const": "FAIL_ESCALATE_TO_ASTRA"
+        }
+      ]
+    },
+    "RecordCase": {
+      "type": "object",
+      "properties": {
+        "wp": {
+          "$ref": "#/$defs/Id"
+        },
+        "source": {
+          "$ref": "#/$defs/Span"
+        },
+        "label": {
+          "$ref": "#/$defs/Id"
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      },
+      "required": [
+        "wp",
+        "source",
+        "label",
+        "revision",
+        "scope",
+        "pending"
+      ],
+      "additionalProperties": false
+    },
+    "Reason": {
+      "oneOf": [
+        {
+          "const": "quota"
+        },
+        {
+          "const": "429"
+        },
+        {
+          "const": "503"
+        },
+        {
+          "const": "context"
+        },
+        {
+          "const": "cancel"
+        },
+        {
+          "const": "disconnect"
+        },
+        {
+          "const": "denied"
+        },
+        {
+          "const": "unknown"
+        }
+      ]
+    },
+    "Op": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "archive"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FileRef"
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Item"
+              }
+            },
+            "cases": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RecordCase"
+              }
+            }
+          },
+          "required": [
+            "op",
+            "files",
+            "items",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "plan"
+            },
+            "contract": {
+              "$ref": "#/$defs/Contract"
+            },
+            "decision": {
+              "$ref": "#/$defs/Decision"
+            }
+          },
+          "required": [
+            "op",
+            "contract",
+            "decision"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "dispatch"
+            },
+            "grant": {
+              "$ref": "#/$defs/Grant"
+            },
+            "packet": {
+              "$ref": "#/$defs/H"
+            }
+          },
+          "required": [
+            "op",
+            "grant",
+            "packet"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "expand"
+            },
+            "grant": {
+              "$ref": "#/$defs/Id"
+            },
+            "permissions": {
+              "$ref": "#/$defs/Permissions"
+            },
+            "packet": {
+              "$ref": "#/$defs/H"
+            }
+          },
+          "required": [
+            "op",
+            "grant",
+            "permissions",
+            "packet"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "run"
+            },
+            "run": {
+              "$ref": "#/$defs/Run"
+            }
+          },
+          "required": [
+            "op",
+            "run"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "build"
+            },
+            "target": {
+              "$ref": "#/$defs/H"
+            },
+            "changes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Change"
+              }
+            },
+            "decision": {
+              "$ref": "#/$defs/Decision"
+            }
+          },
+          "required": [
+            "op",
+            "target",
+            "changes",
+            "decision"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "judge"
+            },
+            "verdict": {
+              "$ref": "#/$defs/Verdict"
+            },
+            "decision": {
+              "$ref": "#/$defs/Decision"
+            }
+          },
+          "required": [
+            "op",
+            "verdict",
+            "decision"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "pause"
+            },
+            "reason": {
+              "$ref": "#/$defs/Reason"
+            },
+            "retry_at": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/N"
+                },
+                {
+                  "const": null
+                }
+              ]
+            },
+            "checkpoint": {
+              "$ref": "#/$defs/H"
+            }
+          },
+          "required": [
+            "op",
+            "reason",
+            "retry_at",
+            "checkpoint"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "resume"
+            },
+            "checkpoint": {
+              "$ref": "#/$defs/H"
+            }
+          },
+          "required": [
+            "op",
+            "checkpoint"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "invalidate"
+            },
+            "trigger": {
+              "$ref": "#/$defs/Trigger"
+            },
+            "proof": {
+              "$ref": "#/$defs/H"
+            }
+          },
+          "required": [
+            "op",
+            "trigger",
+            "proof"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "release"
+            },
+            "verdict": {
+              "oneOf": [
+                {
+                  "const": "allow"
+                },
+                {
+                  "const": "hold"
+                }
+              ]
+            },
+            "decision": {
+              "$ref": "#/$defs/Decision"
+            }
+          },
+          "required": [
+            "op",
+            "verdict",
+            "decision"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "delivery"
+            },
+            "key": {
+              "$ref": "#/$defs/H"
+            },
+            "state": {
+              "oneOf": [
+                {
+                  "const": "sent"
+                },
+                {
+                  "const": "acked"
+                },
+                {
+                  "const": "unknown"
+                },
+                {
+                  "const": "cancelled"
+                }
+              ]
+            },
+            "receipt": {
+              "$ref": "#/$defs/H"
+            }
+          },
+          "required": [
+            "op",
+            "key",
+            "state",
+            "receipt"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "measure"
+            },
+            "sample": {
+              "$ref": "#/$defs/H"
+            }
+          },
+          "required": [
+            "op",
+            "sample"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Delta": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "dw/1"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "task": {
+          "$ref": "#/$defs/Id"
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "principal": {
+          "$ref": "#/$defs/Id"
+        },
+        "expected_rev": {
+          "$ref": "#/$defs/N"
+        },
+        "contract": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "grant": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "policy": {
+          "$ref": "#/$defs/H"
+        },
+        "body": {
+          "$ref": "#/$defs/Op"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "task",
+        "actor",
+        "principal",
+        "expected_rev",
+        "contract",
+        "grant",
+        "policy",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "Event": {
+      "type": "object",
+      "properties": {
+        "rev": {
+          "$ref": "#/$defs/N"
+        },
+        "prev": {
+          "$ref": "#/$defs/H"
+        },
+        "delta": {
+          "$ref": "#/$defs/Delta"
+        },
+        "hash": {
+          "$ref": "#/$defs/H"
+        }
+      },
+      "required": [
+        "rev",
+        "prev",
+        "delta",
+        "hash"
+      ],
+      "additionalProperties": false
+    },
+    "Task": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "contract": {
+          "$ref": "#/$defs/H"
+        },
+        "target": {
+          "$ref": "#/$defs/H"
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "active": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Grant"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "packet": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "fixes": {
+          "$ref": "#/$defs/N"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/H"
+          }
+        },
+        "build": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "verdict": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "release": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "pause": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/H"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "invalid": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Trigger"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "contract",
+        "target",
+        "status",
+        "active",
+        "packet",
+        "fixes",
+        "runs",
+        "build",
+        "verdict",
+        "release",
+        "pause",
+        "invalid"
+      ],
+      "additionalProperties": false
+    },
+    "Mail": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/H"
+        },
+        "packet": {
+          "$ref": "#/$defs/H"
+        },
+        "state": {
+          "oneOf": [
+            {
+              "const": "pending"
+            },
+            {
+              "const": "sent"
+            },
+            {
+              "const": "acked"
+            },
+            {
+              "const": "unknown"
+            },
+            {
+              "const": "cancelled"
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "packet",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "Seen": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "input": {
+          "$ref": "#/$defs/H"
+        },
+        "rev": {
+          "$ref": "#/$defs/N"
+        },
+        "hash": {
+          "$ref": "#/$defs/H"
+        }
+      },
+      "required": [
+        "id",
+        "input",
+        "rev",
+        "hash"
+      ],
+      "additionalProperties": false
+    },
+    "State": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "dw/1"
+        },
+        "rev": {
+          "$ref": "#/$defs/N"
+        },
+        "head": {
+          "$ref": "#/$defs/H"
+        },
+        "seen": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Seen"
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileRef"
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Item"
+          }
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordCase"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Task"
+          }
+        },
+        "outbox": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Mail"
+          }
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/H"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "rev",
+        "head",
+        "seen",
+        "files",
+        "items",
+        "cases",
+        "tasks",
+        "outbox",
+        "samples"
+      ],
+      "additionalProperties": false
+    },
+    "Entry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "digest": {
+          "$ref": "#/$defs/H"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "digest",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "Packet": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "packet/1"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Entry"
+          }
+        },
+        "task": {
+          "$ref": "#/$defs/Id"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "rev": {
+          "$ref": "#/$defs/N"
+        },
+        "contract": {
+          "$ref": "#/$defs/Contract"
+        },
+        "policy": {
+          "$ref": "#/$defs/Policy"
+        },
+        "target": {
+          "$ref": "#/$defs/H"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Change"
+          }
+        },
+        "deps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dep"
+          }
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "rights": {
+          "$ref": "#/$defs/Permissions"
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Entry"
+          }
+        },
+        "optional": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Entry"
+          }
+        },
+        "omitted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "instruction": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "schema",
+        "rules",
+        "task",
+        "role",
+        "rev",
+        "contract",
+        "policy",
+        "target",
+        "changes",
+        "deps",
+        "blockers",
+        "rights",
+        "required",
+        "optional",
+        "omitted",
+        "instruction"
+      ],
+      "additionalProperties": false
+    },
+    "Layer": {
+      "oneOf": [
+        {
+          "const": "Orchestration"
+        },
+        {
+          "const": "Architecture"
+        },
+        {
+          "const": "Builder"
+        },
+        {
+          "const": "QA"
+        },
+        {
+          "const": "Release_Maintenance"
+        }
+      ]
+    },
+    "PortSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Id"
+        },
+        "type": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "Capability": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "layer": {
+          "$ref": "#/$defs/Layer"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "handler": {
+          "$ref": "#/$defs/Id"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "manual": {
+          "type": "boolean"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PortSpec"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PortSpec"
+          }
+        },
+        "rights": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/N"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "layer",
+        "sources",
+        "handler",
+        "triggers",
+        "manual",
+        "inputs",
+        "outputs",
+        "rights",
+        "timeout_ms",
+        "tests"
+      ],
+      "additionalProperties": false
+    },
+    "CIR": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "cir/1"
+        },
+        "heads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HSource"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Edge"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "heads",
+        "nodes",
+        "edges"
+      ],
+      "additionalProperties": false
+    },
+    "HSource": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Id"
+        },
+        "head": {
+          "$ref": "#/$defs/GitId"
+        },
+        "license": {
+          "const": "MIT"
+        }
+      },
+      "required": [
+        "name",
+        "head",
+        "license"
+      ],
+      "additionalProperties": false
+    },
+    "Edge": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Id"
+        },
+        "output": {
+          "$ref": "#/$defs/Id"
+        },
+        "to": {
+          "$ref": "#/$defs/Id"
+        },
+        "input": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "from",
+        "output",
+        "to",
+        "input"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

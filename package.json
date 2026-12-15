@@ -1,0 +1,21 @@
+{
+  "name": "delta-woven",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "delta-woven": "dist/cli.js"
+  },
+  "scripts": {
+    "schema": "node scripts/schema.mjs",
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test --test-reporter=tap"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "20.19.17"
+  }
+}
